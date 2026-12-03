@@ -11,7 +11,7 @@ import streamlit as st
 
 st.set_page_config(page_title="ИОС: решатель задач", page_icon="🎓", layout="wide")
 
-role = st.sidebar.radio("Роль", ["Студент", "Преподаватель"])
+role = st.sidebar.radio("Роль", ["Студент", "Преподаватель"], key="role")
 pages = [
     st.Page("views/home.py", title="Главная", default=True),
     st.Page("views/diagnose.py", title="Диагностика (сц. 4)"),

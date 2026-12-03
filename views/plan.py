@@ -5,7 +5,7 @@
 Пробелы берутся из st.session_state.get("plan_gaps") (кладёт страница диагностики) или из concept_multipicker.
 """
 import streamlit as st
-from ui_common import call, concept_picker, concept_multipicker, show_error, show_warnings, show_router_debug
+from ui_common import call, concept_label, concept_picker, concept_multipicker, show_error, show_warnings, show_router_debug
 
 st.title("📚 Сценарий 5. План изучения и рекомендации")
 st.caption(
@@ -59,7 +59,7 @@ if resp:
 
             for idx, step in enumerate(plan, 1):
                 rec = recs_by_id.get(step["concept_id"])
-                title = f"Шаг {idx}. [{step['concept_id']}] {step['term']}"
+                title = f"Шаг {idx}. {concept_label(step['concept_id'])}"
 
                 with st.expander(title, expanded=(idx == 1)):
                     st.markdown(f"**Причина включения:** {step['reason']}")

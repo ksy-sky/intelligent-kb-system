@@ -1,6 +1,7 @@
 """Сценарий 6. Семантическое сравнение понятий: общий род, видовые отличия, матрица характеристик."""
 import streamlit as st
-from ui_common import call, concept_label, concept_options, get_router, show_error, show_warnings, show_router_debug
+from ui_common import (call, concept_label, concept_picker, is_teacher,
+                       show_error, show_warnings, show_router_debug, strip_ids)
 
 RELATION_TITLES = {
     "identical": "Это одно и то же понятие",
@@ -23,28 +24,36 @@ STATUS_TITLES = {
 }
 ROLE_ICON = {"lca": "🔶", "start": "🟦", "end": "🟦", "up": "▫️", "down": "▫️", "via": "▫️"}
 
+HELP = {
+    "genus": "**Общий род** — это ближайшее понятие, под которое подпадают оба сравниваемых понятия "
+             "(например, для Turtle и RDF/XML это RDF). Его определение показывает, что у понятий общего.",
+    "path": "**Путь** — цепочка от общего рода вниз до каждого понятия по связям «надкласс — подкласс». "
+            "Чем короче путь, тем ближе понятия к общему роду и друг к другу.",
+    "diff": "**Чем отличаются** — определения и описание каждого понятия рядом. Отличие понятия от соседа "
+            "по роду называют видовым отличием: именно по нему их различают.",
+    "matrix": "**Матрица характеристик** — таблица свойств, которые в базе знаний записаны у понятий "
+              "(например, формат, назначение, использование). Статус показывает, совпадает ли свойство у обоих "
+              "понятий, различается или описано только у одного. Если таблицы нет, у понятий в базе не заданы "
+              "такие свойства — сравнивайте по определениям.",
+    "inherited": "**Наследуемые характеристики** — свойства общего рода, которые автоматически есть и у первого, "
+                 "и у второго понятия (они же их «общая часть»).",
+    "horizontal": "**Горизонтальные связи** — связи не «вид — род», а по смыслу: «противопоставляется», "
+                  "«используется в» и т. п. Общие связи делают понятия ближе друг к другу.",
+    "study": "**Как не перепутать** — короткая подсказка, на что смотреть, чтобы не спутать понятия. "
+             "**Порядок изучения** — сначала общий род, затем сами понятия. **Лабораторные работы** — "
+             "практикум, где эти понятия встречаются.",
+}
 
-def _homonyms() -> set:
-    """Термины, которым соответствует несколько ID (теория и лабораторный практикум)."""
-    by_term = get_router().loader.concepts_by_term
-    return {t for t, items in by_term.items() if len(items) > 1}
 
-
-def pick_label(concept_id: str) -> str:
-    """Обычные понятия — «термин [ID]»; омонимы — с пометкой «теория» / «лабораторный практикум»."""
-    c = get_router().loader.concepts_by_id.get(concept_id, {})
-    if str(c.get("term", "")).lower() in _homonyms():
-        source = "лабораторный практикум" if str(c.get("topic_id", "")).startswith("L") else "теория"
-        return f'{c["term"]} — {source} [{concept_id}]'
-    return concept_label(concept_id)
-
-
-def picker(label: str, key: str, index: int = 0) -> str:
-    return st.selectbox(label, concept_options(), index=index, key=key, format_func=pick_label)
+def hint(key: str) -> None:
+    """Раскрывающееся пояснение к блоку."""
+    with st.expander("Что это?"):
+        st.markdown(HELP[key])
 
 
 def _chain(nodes) -> str:
-    return " → ".join(f"**{n['term']}** `[{n['concept_id']}]`" for n in nodes)
+    """Цепочка понятий; идентификаторы (C…/CL…) показываются только преподавателю."""
+    return " → ".join(f"**{n['term']}**" + (f" `[{n['concept_id']}]`" if is_teacher() else "") for n in nodes)
 
 
 st.title("Сравнение двух понятий")
@@ -56,12 +65,18 @@ st.caption(
 
 col1, col2 = st.columns(2)
 with col1:
-    c1 = picker("Первое понятие", key="cmp_c1", index=0)
+    c1 = concept_picker("Первое понятие", key="cmp_c1", index=0)
 with col2:
-    c2 = picker("Второе понятие", key="cmp_c2", index=1)
+    c2 = concept_picker("Второе понятие", key="cmp_c2", index=1)
 
 if st.button("Сравнить", type="primary", use_container_width=True):
-    resp = call("compare", {"concept_1": c1, "concept_2": c2})
+    st.session_state["cmp_result"] = (c1, c2, call("compare", {"concept_1": c1, "concept_2": c2}))
+
+# Результат хранится в session_state: при смене роли карточка перерисовывается (с ID или без),
+# а не исчезает. Если выбор понятий изменили, старый результат не показываем.
+saved = st.session_state.get("cmp_result")
+if saved and saved[0] == c1 and saved[1] == c2:
+    resp = saved[2]
     show_warnings(resp)
 
     if resp["status"] == "error":
@@ -69,7 +84,7 @@ if st.button("Сравнить", type="primary", use_container_width=True):
     else:
         data = resp["data"]
         st.subheader(f"Тип связи: {RELATION_TITLES.get(data['relationship'], data['relationship'])}")
-        st.info(data["message"].split("\nБлизость")[0])
+        st.info(strip_ids(data["message"].split("\nБлизость")[0]))
 
         if data["status"] == "identical":
             st.caption("Уникальных характеристик нет. Выберите два разных понятия.")
@@ -97,19 +112,22 @@ if st.button("Сравнить", type="primary", use_container_width=True):
         # --- род и пути
         if data["genus"] and data["genus"]["definition"]:
             st.markdown("#### Общий род")
+            hint("genus")
             st.success(f"**{data['genus']['term']}** — {data['genus']['definition']}")
         if data["path_1"] and data["path_2"]:
             st.markdown("#### Путь от общего предка до каждого понятия")
+            hint("path")
             st.markdown(f"**1:** {_chain(data['path_1'])}")
             st.markdown(f"**2:** {_chain(data['path_2'])}")
         elif data["path"]:
             st.markdown("#### Цепочка связей")
-            st.markdown(" — ".join(f"**{n['term']}** `[{n['concept_id']}]`" for n in data["path"]))
+            st.markdown(" — ".join(f"**{n['term']}**" + (f" `[{n['concept_id']}]`" if is_teacher() else "") for n in data["path"]))
 
         # --- видовое отличие: определения рядом
         d1, d2 = data["differences"]["concept_1"], data["differences"]["concept_2"]
-        t1, t2 = pick_label(d1["concept_id"]), pick_label(d2["concept_id"])
+        t1, t2 = concept_label(d1["concept_id"]), concept_label(d2["concept_id"])
         st.markdown("#### Чем отличаются")
+        hint("diff")
         rows = [
             ("Раздел курса", f"{d1['topic_id']} — {d1['topic_title']}", f"{d2['topic_id']} — {d2['topic_title']}"),
             ("Определение", d1["definition"], d2["definition"]),
@@ -126,6 +144,7 @@ if st.button("Сравнить", type="primary", use_container_width=True):
 
         # --- матрица характеристик
         st.markdown("#### Матрица характеристик")
+        hint("matrix")
         if data["characteristics"]:
             st.table([
                 {
@@ -141,6 +160,7 @@ if st.button("Сравнить", type="primary", use_container_width=True):
                        "сравнивайте по определениям выше.")
         if data["inherited"]:
             st.markdown("**Оба наследуют от общих предков:**")
+            hint("inherited")
             for r in data["inherited"]:
                 st.markdown(f"- **{r['name']}** (от «{r['from_term']}»): {'; '.join(r['values'])}")
 
@@ -148,6 +168,7 @@ if st.button("Сравнить", type="primary", use_container_width=True):
         hor = data["horizontal"]
         if hor["direct_links"] or hor["shared_links"] or len(hor["link_path"]) > 2:
             st.markdown("#### Горизонтальные связи")
+            hint("horizontal")
             for link in hor["direct_links"]:
                 st.markdown(f"- «{link['from_term']}» —**{link['relation']}**→ «{link['to_term']}»")
             if hor["shared_links"]:
@@ -160,7 +181,8 @@ if st.button("Сравнить", type="primary", use_container_width=True):
 
         # --- как учить
         st.markdown("#### Как не перепутать")
-        st.info(data["tip"])
+        hint("study")
+        st.info(strip_ids(data["tip"]))
         study = data["study"]
         st.markdown("**Порядок изучения:** " + " → ".join(x["term"] for x in study["order"]))
         if study["labs"]:
@@ -168,6 +190,6 @@ if st.button("Сравнить", type="primary", use_container_width=True):
 
         if len(data["common_ancestors"]) > 1:
             with st.expander(f"Все общие предки ({len(data['common_ancestors'])})"):
-                st.table(data["common_ancestors"])
+                st.table([{k: v for k, v in r.items() if is_teacher() or k != "concept_id"} for r in data["common_ancestors"]])
 
         show_router_debug(resp)
