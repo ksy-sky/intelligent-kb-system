@@ -21,8 +21,8 @@ K_STUDENT = "diag_student"       # имя студента
 K_RESULT = "diag_result"         # ответ роутера на diagnose с answers (или без пререквизитов)
 K_SAVED = "diag_saved"           # результат уже записан для аналитики?
 
-# для вопросов с выбором: -1 «пропустить», 0 «не знаю», 1..n — номера вариантов
-SKIP, DONT_KNOW = -1, 0
+
+SKIP = -1
 
 
 def reset_diagnostic() -> None:
@@ -34,7 +34,7 @@ def reset_diagnostic() -> None:
 
 
 def start_diagnostic(target: str, student: str) -> None:
-    """Шаг 1: первый вызов diagnose без answers."""
+    "Шаг 1: первый вызов diagnose без answers."
     reset_diagnostic()
     resp = call("diagnose", {"target": target})
     if resp["status"] == "error":
@@ -50,14 +50,14 @@ def start_diagnostic(target: str, student: str) -> None:
 
 
 def render_question(i: int, total: int, q: dict) -> None:
-    """Рисует один вопрос; значение радиокнопки хранится в session_state под её key."""
+    "Рисует один вопрос; значение радиокнопки хранится в session_state под её key."
     key = f"diag_q_{q['concept_id']}"
     st.markdown(f"**Вопрос {i}/{total}.** {q['text']}")
     if q["kind"] == "choice":
-        labels = {SKIP: "Пропустить", DONT_KNOW: "Не знаю"}
+        labels = {SKIP: "Пропустить"}
         labels.update({n: opt for n, opt in enumerate(q["options"], 1)})
-        # порядок: варианты ответа, затем «Не знаю» и «Пропустить» (по умолчанию)
-        options = list(range(1, len(q["options"]) + 1)) + [DONT_KNOW, SKIP]
+        # порядок: варианты ответа, затем «Пропустить» (по умолчанию)
+        options = list(range(1, len(q["options"]) + 1)) + [SKIP]
         st.radio("Ответ", options, index=len(options) - 1, key=key,
                  format_func=lambda n: labels[n], label_visibility="collapsed")
     else:
@@ -66,7 +66,7 @@ def render_question(i: int, total: int, q: dict) -> None:
 
 
 def collect_answers(questions: list) -> dict:
-    """{concept_id: "1".."n" | "0" | "да" | "нет" | ""} — формат, который понимает решатель."""
+    """{concept_id: "1".."n" | "да" | "нет" | ""} — формат, который понимает решатель."""
     answers = {}
     for q in questions:
         value = st.session_state.get(f"diag_q_{q['concept_id']}")
@@ -150,7 +150,7 @@ if not questions and not result:
 elif questions and not result:
     st.info(f"Цель: **{concept_label(st.session_state[K_TARGET])}**. "
             f"Нужно проверить пререквизитов: {len(questions)}. "
-            "Если не уверены — выберите «Не знаю» или оставьте «Пропустить» "
+            "Если не уверены — оставьте «Пропустить» "
             "(пропущенный вопрос считается пробелом).")
 
     with st.form("diag_form"):
